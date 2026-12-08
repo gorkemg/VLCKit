@@ -3,12 +3,10 @@ import PackageDescription
 
 let package = Package(
     name: "VLCKit",
+    // LGPL-only build: the binary below contains a macOS slice only
+    // (arm64 + x86_64). See LGPL-NOTES.md.
     platforms: [
-        .iOS(.v12),
-        .macOS(.v10_13),
-        .tvOS(.v12),
-        .watchOS("7.4"),
-        .visionOS(.v1)
+        .macOS(.v10_13)
     ],
     products: [
         .library(name: "VLCKit", targets: ["VLCKit"])
@@ -16,8 +14,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "VLCKit",
-            url: "https://download.videolan.org/cocoapods/unstable/VLCKit-4.0-20261109-1916.zip",
-            checksum: "1fec7232f88e706f44d9a015133e08d742166eb2666cb44915c9f570bf339463"
+            url: "https://github.com/gorkemg/VLCKit/releases/download/4.0.0-a26.lgpl.1/VLCKit-4.0.0-a26-lgpl.xcframework.zip",
+            checksum: "7615aac11137ae5b9c2657de9054550057c100622e707ef0eaa3b68e64c529b9"
         )
     ]
 )

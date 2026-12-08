@@ -1,0 +1,253 @@
+From 0232d4aadbc7b10067713dddfbb7d65f004587aa Mon Sep 17 00:00:00 2001
+From: GridPlayer build <build@localhost>
+Date: Tue, 8 Dec 2026 21:35:58 +0100
+Subject: [PATCH] apple: build LGPL-2.1+ only VLCKit
+
+Remove the GPL-licensed modules from the Apple static module list
+(control dummy, file/syslog loggers, SAP discovery, stream_out cycle
+and rtp, rotate) plus the modules that pull GPL code from contribs
+(zvbi: libzvbi packet-830.c is GPL-2; opencv_example/opencv_wrapper:
+OpenCV mser.cpp contains a GPL-derived table).
+
+Drop the Yadif deinterlace modes: yadif.h comes from FFmpeg under
+GPL-2+. Requests for yadif/yadif2x fall back to x/linear.
+
+contrib/ffmpeg: do not build the GPL-licensed aarch64 ac3dsp and crc
+assembly, which FFmpeg compiles even in an LGPL configuration.
+---
+ contrib/src/ffmpeg/rules.mak                  |  2 +
+ .../vlckit-lgpl-drop-gpl-aarch64-asm.patch    | 81 +++++++++++++++++++
+ extras/package/apple/build.conf               | 11 +++
+ modules/video_filter/Makefile.am              |  5 --
+ .../video_filter/deinterlace/deinterlace.c    | 18 ++++-
+ .../video_filter/deinterlace/deinterlace.h    |  5 +-
+ modules/video_filter/meson.build              |  4 -
+ 7 files changed, 110 insertions(+), 16 deletions(-)
+ create mode 100644 contrib/src/ffmpeg/vlckit-lgpl-drop-gpl-aarch64-asm.patch
+
+diff --git a/contrib/src/ffmpeg/rules.mak b/contrib/src/ffmpeg/rules.mak
+index b76c36c3a3..52ddb35e8d 100644
+--- a/contrib/src/ffmpeg/rules.mak
++++ b/contrib/src/ffmpeg/rules.mak
+@@ -255,6 +255,8 @@ ffmpeg: ffmpeg-$(FFMPEG_VERSION).tar.xz .sum-ffmpeg
+ 	$(APPLY) $(SRC)/ffmpeg/avcodec-fix-compilation-visionos.patch
+ 	$(APPLY) $(SRC)/ffmpeg/0009-swscale-x86-use-HOSTCPPFLAGS-instead-of-CPPFLAGS-for.patch
+ 	$(APPLY) $(SRC)/ffmpeg/avcodec-enable-audiotoolbox-ac3.patch
++	# LGPL-only VLCKit: do not build GPL-licensed aarch64 ac3dsp/crc assembly
++	$(APPLY) $(SRC)/ffmpeg/vlckit-lgpl-drop-gpl-aarch64-asm.patch
+ 	$(MOVE)
+ 
+ .ffmpeg: ffmpeg
+diff --git a/contrib/src/ffmpeg/vlckit-lgpl-drop-gpl-aarch64-asm.patch b/contrib/src/ffmpeg/vlckit-lgpl-drop-gpl-aarch64-asm.patch
+new file mode 100644
+index 0000000000..8c021c7141
+--- /dev/null
++++ b/contrib/src/ffmpeg/vlckit-lgpl-drop-gpl-aarch64-asm.patch
+@@ -0,0 +1,81 @@
++diff -ru a/libavcodec/aarch64/Makefile b/libavcodec/aarch64/Makefile
++--- a/libavcodec/aarch64/Makefile	2026-12-08 21:21:41
+++++ b/libavcodec/aarch64/Makefile	2026-12-08 21:21:41
++@@ -1,5 +1,4 @@
++ # subsystems
++-OBJS-$(CONFIG_AC3DSP)                   += aarch64/ac3dsp_init_aarch64.o
++ OBJS-$(CONFIG_FDCTDSP)                  += aarch64/fdctdsp_init_aarch64.o
++ OBJS-$(CONFIG_FMTCONVERT)               += aarch64/fmtconvert_init.o
++ OBJS-$(CONFIG_H264CHROMA)               += aarch64/h264chroma_init_aarch64.o
++@@ -43,7 +42,6 @@
++ # subsystems
++ NEON-OBJS-$(CONFIG_AAC_DECODER)         += aarch64/sbrdsp_neon.o
++ NEON-OBJS-$(CONFIG_AAC_ENCODER)         += aarch64/aacencdsp_neon.o
++-NEON-OBJS-$(CONFIG_AC3DSP)              += aarch64/ac3dsp_neon.o
++ NEON-OBJS-$(CONFIG_FDCTDSP)             += aarch64/fdctdsp_neon.o
++ NEON-OBJS-$(CONFIG_FMTCONVERT)          += aarch64/fmtconvert_neon.o
++ NEON-OBJS-$(CONFIG_H264CHROMA)          += aarch64/h264cmc_neon.o
++diff -ru a/libavcodec/ac3dsp.c b/libavcodec/ac3dsp.c
++--- a/libavcodec/ac3dsp.c	2026-12-08 21:21:41
+++++ b/libavcodec/ac3dsp.c	2026-12-08 21:21:41
++@@ -389,9 +389,7 @@
++     c->downmix               = NULL;
++     c->downmix_fixed         = NULL;
++ 
++-#if ARCH_AARCH64
++-    ff_ac3dsp_init_aarch64(c);
++-#elif ARCH_ARM
+++#if ARCH_ARM
++     ff_ac3dsp_init_arm(c);
++ #elif ARCH_X86 && HAVE_X86ASM
++     ff_ac3dsp_init_x86(c);
++diff -ru a/libavutil/aarch64/Makefile b/libavutil/aarch64/Makefile
++--- a/libavutil/aarch64/Makefile	2026-12-08 21:21:41
+++++ b/libavutil/aarch64/Makefile	2026-12-08 21:21:41
++@@ -2,7 +2,6 @@
++         aarch64/float_dsp_init.o                                      \
++         aarch64/tx_float_init.o                                       \
++ 
++-ARMV8-OBJS += aarch64/crc.o
++ 
++ NEON-OBJS += aarch64/float_dsp_neon.o                                 \
++              aarch64/tx_float_neon.o                                  \
++diff -ru a/libavutil/crc.c b/libavutil/crc.c
++--- a/libavutil/crc.c	2026-12-08 21:21:41
+++++ b/libavutil/crc.c	2026-12-08 21:21:50
++@@ -25,7 +25,7 @@
++ #include "bswap.h"
++ #include "crc.h"
++ #include "error.h"
++-#if ARCH_AARCH64
+++#if 0 && ARCH_AARCH64 /* aarch64/crc.S is GPL-licensed, not built (LGPL-only VLCKit) */
++ #include "libavutil/aarch64/crc.h"
++ #elif ARCH_X86
++ #include "libavutil/x86/crc.h"
++@@ -357,7 +357,7 @@
++     int done = ff_crc_init_x86(ctx, le, bits, poly, ctx_size);
++     if (done)
++         return 0;
++-#elif ARCH_AARCH64
+++#elif 0 && ARCH_AARCH64 /* aarch64/crc.S is GPL-licensed, not built (LGPL-only VLCKit) */
++     int done = ff_crc_init_aarch64(ctx, le, bits, poly, ctx_size);
++     if (done)
++         return 0;
++@@ -392,7 +392,7 @@
++         return NULL;
++ // Check for arch-specific extensions first to avoid initializing
++ // ordinary CRC tables unnecessarily.
++-#if ARCH_AARCH64
+++#if 0 && ARCH_AARCH64 /* aarch64/crc.S is GPL-licensed, not built (LGPL-only VLCKit) */
++     const AVCRC *table = ff_crc_get_table_aarch64(crc_id);
++     if (table)
++         return table;
++@@ -422,7 +422,7 @@
++                 const uint8_t *buffer, size_t length)
++ {
++     if (ctx[0]) {
++-#if ARCH_AARCH64
+++#if 0 && ARCH_AARCH64 /* aarch64/crc.S is GPL-licensed, not built (LGPL-only VLCKit) */
++         return ff_crc_aarch64(ctx, crc, buffer, length);
++ #elif ARCH_X86
++         return ff_crc_x86(ctx, crc, buffer, length);
+diff --git a/extras/package/apple/build.conf b/extras/package/apple/build.conf
+index 1705e9d5a3..6c939b6fc2 100644
+--- a/extras/package/apple/build.conf
++++ b/extras/package/apple/build.conf
+@@ -248,6 +248,17 @@ export VLC_MODULE_REMOVAL_LIST_BASE=(
+     fingerprinter
+     access_output_udp
+     access_output_livehttp
++    # GPL-licensed modules, removed so the resulting library is LGPL-2.1+ only
++    dummy                 # modules/control/dummy.c (VLC_LICENSE_GPL_2_PLUS)
++    file_logger           # modules/logger/file.c (VLC_LICENSE_GPL_2_PLUS)
++    syslog                # modules/logger/syslog.c (VLC_LICENSE_GPL_2_PLUS)
++    sap                   # modules/services_discovery/sap.c (VLC_LICENSE_GPL_2_PLUS)
++    stream_out_cycle      # modules/stream_out/cycle.c (VLC_LICENSE_GPL_2_PLUS)
++    stream_out_rtp        # modules/stream_out/rtp.c (VLC_LICENSE_GPL_2_PLUS)
++    rotate                # modules/video_filter/rotate.c (VLC_LICENSE_GPL_2_PLUS)
++    zvbi                  # links contrib libzvbi's packet-830.c (GPL-2 only); teletext stays available via telx
++    opencv_example        # links OpenCV mser.cpp (contains GPL-derived chi table); demo filter only
++    opencv_wrapper        # OpenCV glue filter, only useful together with opencv_example
+ )
+ 
+ # Additional modules to remove for macOS
+diff --git a/modules/video_filter/Makefile.am b/modules/video_filter/Makefile.am
+index 23c5038e36..0138dc9fb1 100644
+--- a/modules/video_filter/Makefile.am
++++ b/modules/video_filter/Makefile.am
+@@ -166,15 +166,10 @@ libdeinterlace_plugin_la_SOURCES = \
+ 	video_filter/deinterlace/helpers.c video_filter/deinterlace/helpers.h \
+ 	video_filter/deinterlace/algo_basic.c video_filter/deinterlace/algo_basic.h \
+ 	video_filter/deinterlace/algo_x.c video_filter/deinterlace/algo_x.h \
+-	video_filter/deinterlace/algo_yadif.c video_filter/deinterlace/algo_yadif.h \
+-	video_filter/deinterlace/yadif.h \
+ 	video_filter/deinterlace/algo_phosphor.c video_filter/deinterlace/algo_phosphor.h \
+ 	video_filter/deinterlace/algo_ivtc.c video_filter/deinterlace/algo_ivtc.h
+ libdeinterlace_plugin_la_CPPFLAGS = $(AM_CPPFLAGS)
+ libdeinterlace_plugin_la_CFLAGS = $(AM_CFLAGS)
+-if HAVE_X86ASM
+-libdeinterlace_plugin_la_SOURCES += video_filter/deinterlace/yadif_x86.asm
+-endif
+ 
+ libdeinterlace_plugin_la_LIBADD = libdeinterlace_common.la
+ video_filter_PLUGINS += libdeinterlace_plugin.la
+diff --git a/modules/video_filter/deinterlace/deinterlace.c b/modules/video_filter/deinterlace/deinterlace.c
+index 9570e85b4d..4d2d266c65 100644
+--- a/modules/video_filter/deinterlace/deinterlace.c
++++ b/modules/video_filter/deinterlace/deinterlace.c
+@@ -362,10 +362,6 @@ static struct filter_mode_t filter_mode [] = {
+                  { false, false, false, true }, true, true },
+     { "blend", .pf_render_single_pic = RenderBlend,
+                  { false, false, false, false }, true, true },
+-    { "yadif", .pf_render_single_pic = RenderYadifSingle,
+-                 { false, true, false, false }, false, true },
+-    { "yadif2x", .pf_render_ordered = RenderYadif,
+-                 { true, true, false, false }, false, true },
+     { "x", .pf_render_single_pic = RenderX,
+                  { false, false, false, false }, false, false },
+     { "phosphor", .pf_render_ordered = RenderPhosphor,
+@@ -390,6 +386,20 @@ static int SetFilterMethod( filter_t *p_filter, const char *mode, bool pack )
+     if ( mode == NULL || !strcmp( mode, "auto" ) )
+         mode = "x";
+ 
++    /* The Yadif modes were removed from this build because the Yadif
++     * implementation (yadif.h, from FFmpeg) is GPL-licensed. Map them to
++     * the closest LGPL algorithm (same output frame rate) instead of failing. */
++    if ( !strcmp( mode, "yadif" ) )
++    {
++        msg_Warn( p_filter, "yadif is not available in this build, using x" );
++        mode = "x";
++    }
++    else if ( !strcmp( mode, "yadif2x" ) )
++    {
++        msg_Warn( p_filter, "yadif2x is not available in this build, using linear" );
++        mode = "linear";
++    }
++
+     for ( size_t i = 0; i < ARRAY_SIZE(filter_mode); i++ )
+     {
+         if( !strcmp( mode, filter_mode[i].psz_mode ) )
+diff --git a/modules/video_filter/deinterlace/deinterlace.h b/modules/video_filter/deinterlace/deinterlace.h
+index c60f4f35e4..9512589320 100644
+--- a/modules/video_filter/deinterlace/deinterlace.h
++++ b/modules/video_filter/deinterlace/deinterlace.h
+@@ -38,7 +38,6 @@ struct vlc_object_t;
+ /* Local algorithm headers */
+ #include "algo_basic.h"
+ #include "algo_x.h"
+-#include "algo_yadif.h"
+ #include "algo_phosphor.h"
+ #include "algo_ivtc.h"
+ #include "common.h"
+@@ -50,12 +49,12 @@ struct vlc_object_t;
+ /** Available deinterlace modes. */
+ static const char *const mode_list[] = {
+     "discard", "blend", "mean", "bob", "linear", "x",
+-    "yadif", "yadif2x", "phosphor", "ivtc" };
++    "phosphor", "ivtc" };
+ 
+ /** User labels for the available deinterlace modes. */
+ static const char *const mode_list_text[] = {
+     N_("Discard"), N_("Blend"), N_("Mean"), N_("Bob"), N_("Linear"), "X",
+-    "Yadif", "Yadif (2x)", N_("Phosphor"), N_("Film NTSC (IVTC)") };
++    N_("Phosphor"), N_("Film NTSC (IVTC)") };
+ 
+ /*****************************************************************************
+  * Data structures
+diff --git a/modules/video_filter/meson.build b/modules/video_filter/meson.build
+index 9bc842c54a..f3b6026aa2 100644
+--- a/modules/video_filter/meson.build
++++ b/modules/video_filter/meson.build
+@@ -409,13 +409,9 @@ deinterlace_sources = files(
+         'deinterlace/helpers.c',
+         'deinterlace/algo_basic.c',
+         'deinterlace/algo_x.c',
+-        'deinterlace/algo_yadif.c',
+         'deinterlace/algo_phosphor.c',
+         'deinterlace/algo_ivtc.c',
+     )
+-if cdata.has('HAVE_X86ASM')
+-    deinterlace_sources+=files('deinterlace/yadif_x86.asm')
+-endif
+ vlc_modules += {
+     'name' : 'deinterlace',
+     'sources' : deinterlace_sources,
+-- 
+2.54.0 (Apple Git-157)
+

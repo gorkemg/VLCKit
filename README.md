@@ -1,3 +1,5 @@
+> **This is GridPlayer's LGPL-only build of VLCKit 4.0.0-a26.** GPL-licensed libvlc modules and code were removed; see [LGPL-NOTES.md](LGPL-NOTES.md). The Swift package ships a macOS binary only. Upstream: https://code.videolan.org/videolan/VLCKit
+
 <img src="https://www.videolan.org/images/vlckit/logo.svg" alt="VLCKit logo" height="140">
 
 #
